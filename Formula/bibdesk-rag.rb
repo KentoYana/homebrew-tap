@@ -3,8 +3,8 @@ class BibdeskRag < Formula
 
   desc "Read-only local literature retrieval for BibDesk libraries"
   homepage "https://github.com/KentoYana/BibDeskRAG"
-  url "https://github.com/KentoYana/BibDeskRAG/releases/download/v0.7.0/bibdesk_rag-0.7.0.tar.gz"
-  sha256 "376aaeea51f17a0a47afbcc500106a30c301a01982353d3e7ab9e35a515ccd96"
+  url "https://github.com/KentoYana/BibDeskRAG/releases/download/v0.7.1/bibdesk_rag-0.7.1.tar.gz"
+  sha256 "8fefce5b234f49dfa973277fc6834c585fced3ec9b9d4cc7df0a60c93a56b7c6"
   license "MIT"
 
   depends_on "pkgconf" => :build
@@ -21,8 +21,8 @@ class BibdeskRag < Formula
   end
 
   resource "build-wheels" do
-    url "https://github.com/KentoYana/BibDeskRAG/releases/download/v0.7.0/bibdesk-rag-build-wheels.tar.gz"
-    sha256 "2cb3ffe1613d3ad78d542b7a4864eae960a4bc977d936d9cdb4231ac10195e15"
+    url "https://github.com/KentoYana/BibDeskRAG/releases/download/v0.7.1/bibdesk-rag-build-wheels.tar.gz"
+    sha256 "026b0ab7d61cd0eee8e6382e3f54b6ccdd2329aebeda252c57f6efb639ee713b"
   end
 
   # BEGIN LOCKED RESOURCES
@@ -237,6 +237,7 @@ class BibdeskRag < Formula
       ENV.delete("PIP_NO_DEPS")
       system "python3.14", "-m", "pip", "--python", libexec/"bin/python", "check"
     end
+    pkgshare.install backend_wheels/"licenses"
     pkgshare.install "tools/package_smoke.py", "tools/format_fixtures.py",
                      "tools/pdf_fixtures.py", "tools/similarity_fixture.py"
   end
@@ -287,6 +288,9 @@ class BibdeskRag < Formula
   end
 
   test do
+    cd pkgshare/"licenses" do
+      system "/usr/bin/shasum", "-a", "256", "-c", "SHA256SUMS"
+    end
     if Hardware::CPU.arm?
       system libexec/"bin/python", "-c", "import numpy, torch, sentence_transformers"
     end

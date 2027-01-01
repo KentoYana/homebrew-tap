@@ -101,7 +101,7 @@ brew install KentoYana/tap/bibdesk-rag
 bibdesk-rag --setup
 ```
 
-BibDesk RAG 0.5.0 includes local multilingual title/abstract semantic retrieval
+BibDesk RAG includes local multilingual title/abstract semantic retrieval
 and read-only extraction of DOCX, PPTX, DOC, XLS, TeX, Keynote, Pages and Numbers.
 Legacy DOC/XLS and iWork return partial extraction with explicit limitations;
 images and videos are excluded. Per-file and total container-expansion defaults
@@ -144,11 +144,16 @@ bibdesk-rag --index check
 bibdesk-rag --paper search "相同組換え修復" --mode semantic
 ```
 
-`--index update/rebuild/status/check` manages bibliography, text and enabled
-vectors together. An explicit update migrates schema 1 to 2 while preserving
-existing data; retain a pre-migration SQLite backup because schema-1-only old
-apps cannot read the migrated index. MCP adds `semantic_search_papers` alongside
-`search_papers` and `search_fulltext`.
+The `--index` commands manage bibliography, text and enabled vectors together.
+Upgrading from 0.7.0 to 0.7.1 requires no index rebuild. For older indexes,
+an explicit update or rebuild migrates schema 1 or 2 to schema 3. Keep a backup
+of the closed database if you need to return to an older app that cannot read
+schema 3. The nine read-only MCP tools include `semantic_search_papers`,
+`similar_papers` and `get_index_status`.
+
+Run `bibdesk-rag --web-open=''` to open or restart the local search interface.
+In 0.7.1, **Open in Skim** opens a PDF from a search result card. The server
+stops after one hour of inactivity across all tabs for the same configuration.
 
 Update an existing installation:
 
