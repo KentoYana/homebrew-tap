@@ -22,7 +22,14 @@ jobs:
   install-and-search:
     runs-on: macos-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade]
     env:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
@@ -55,9 +62,43 @@ jobs:
           brew style "$BIBDESK_RAG_FORMULA" 2>&1 | tee reports/brew-style.log
           brew audit --strict "$BIBDESK_RAG_FORMULA" 2>&1 | tee reports/brew-audit.log
 
-      - name: Install the checked-out Formula from source
+      - name: Audit published release URLs
+        if: matrix.scenario == 'fresh'
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+        run: brew audit --online "$BIBDESK_RAG_FORMULA" 2>&1 | tee reports/brew-audit-online.log
+
+      - name: Install the published 0.7.1 Formula and index a generated library
+        if: matrix.scenario == 'upgrade'
         run: |
-          brew install --build-from-source --verbose "$BIBDESK_RAG_FORMULA" 2>&1 | tee reports/brew-install.log
+          rb="$(brew --repository KentoYana/tap)/Formula/bibdesk-rag.rb"
+          curl --fail --silent --show-error --retry 3 \
+            https://raw.githubusercontent.com/KentoYana/homebrew-tap/f05c448fd389a270ea8fb6b91c00c643288cfc90/Formula/bibdesk-rag.rb \
+            -o "$RUNNER_TEMP/previous.rb"
+          echo "ddf3ab9a522d194087a6851193e94c696f30ea135f70a414940de25238c2d299  $RUNNER_TEMP/previous.rb" | shasum -a 256 -c -
+          cp "$RUNNER_TEMP/previous.rb" "$rb"
+          brew trust --formula "$BIBDESK_RAG_FORMULA"
+          brew install --build-from-source "$BIBDESK_RAG_FORMULA"
+          keg="$(brew --prefix "$BIBDESK_RAG_FORMULA")"
+          "$keg/libexec/bin/python" -I - <<'PYTHON'
+          import bibdesk_rag, pypdf, urllib3
+          print(bibdesk_rag.__version__, pypdf.__version__, urllib3.__version__)
+          assert (bibdesk_rag.__version__, pypdf.__version__, urllib3.__version__) == ("0.7.1", "6.21.4", "2.8.0")
+          PYTHON
+          work="$RUNNER_TEMP/brew-data"
+          "$keg/libexec/bin/python" "$keg/share/bibdesk-rag/package_smoke.py" --workdir "$work" \
+            --command "$keg/bin/bibdesk-rag" --mcp-command "$keg/bin/bibdesk-rag-mcp"
+          (cd "$work" && find . -type f -exec shasum -a 256 {} + | LC_ALL=C sort > "$RUNNER_TEMP/before.sha256")
+          test -s "$work/data/index.sqlite3"
+          cp Formula/bibdesk-rag.rb "$rb"
+          cmp Formula/bibdesk-rag.rb "$rb"
+          brew trust --formula "$BIBDESK_RAG_FORMULA"
+
+      - name: Install or upgrade the checked-out Formula from source
+        run: |
+          action=install
+          if [[ "${{ matrix.scenario }}" == upgrade ]]; then action=upgrade; fi
+          brew "$action" --build-from-source --verbose "$BIBDESK_RAG_FORMULA" 2>&1 | tee reports/brew-install.log
           brew info --json=v2 "$BIBDESK_RAG_FORMULA" > reports/formula.json
           brew list --versions > reports/installed-versions.txt
 
@@ -72,16 +113,46 @@ jobs:
           import json
           import platform
           import sys
-          import bibdesk_rag
+          from pathlib import Path
+          import bibdesk_rag, pypdf, urllib3
+          for package in (bibdesk_rag, pypdf, urllib3):
+              assert Path(package.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+          assert sys.version_info[:2] == (3, 14) and sys.version_info >= (3, 14, 11)
+          assert (bibdesk_rag.__version__, pypdf.__version__, urllib3.__version__) == ("0.7.2", "7.4.2", "2.8.1")
 
           print(json.dumps({
               "python": sys.version,
               "executable": sys.executable,
               "platform": platform.platform(),
               "bibdesk_rag": bibdesk_rag.__version__,
+              "pypdf": pypdf.__version__,
+              "urllib3": urllib3.__version__,
               "package_path": bibdesk_rag.__file__,
+              "pypdf_path": pypdf.__file__,
+              "urllib3_path": urllib3.__file__,
           }, indent=2))
           PYTHON
+
+      - name: Check the existing index and refresh the affected documents
+        if: matrix.scenario == 'upgrade'
+        run: |
+          keg="$(brew --prefix "$BIBDESK_RAG_FORMULA")"
+          work="$RUNNER_TEMP/brew-data"
+          (
+            cd "$work"
+            export BIBDESK_RAG_HOME="$work/data"
+            before="$RUNNER_TEMP/before.sha256"
+            find . -type f -exec shasum -a 256 {} + | LC_ALL=C sort | cmp - "$before"
+            "$keg/bin/bibdesk-rag" --paper search RecQ --scope fulltext --format json |
+              "$keg/libexec/bin/python" -I -c 'import json,sys; assert any(x["citekey"] == "Test2026" and x["page_start"] == 2 for x in json.load(sys.stdin))'
+            shasum -a 256 -c "$before"
+            "$keg/bin/bibdesk-rag" --index update --format json | tee "$GITHUB_WORKSPACE/reports/update.json" |
+              "$keg/libexec/bin/python" -I -c 'import json,sys; r=json.load(sys.stdin); print(r["files_extracted"], r["files_reused"]); assert not r["errors"] and (r["files_extracted"], r["files_reused"]) == (3, 10)'
+            grep -vF '  ./data/index.sqlite3' "$before" | shasum -a 256 -c -
+            "$keg/bin/bibdesk-rag" --index check
+          )
+          "$keg/libexec/bin/python" "$keg/share/bibdesk-rag/package_smoke.py" --verify-existing --workdir "$work" \
+            --command "$keg/bin/bibdesk-rag" --mcp-command "$keg/bin/bibdesk-rag-mcp"
 
       - name: Search synthetic PDFs and CSV through CLI and MCP
         run: brew test --verbose "$BIBDESK_RAG_FORMULA" 2>&1 | tee reports/brew-test.log
@@ -90,7 +161,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bibdesk-rag-homebrew-${{ github.run_id }}-${{ github.run_attempt }}
+          name: bibdesk-rag-homebrew-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: reports/
           if-no-files-found: warn
           retention-days: 30

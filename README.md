@@ -145,14 +145,16 @@ bibdesk-rag --paper search "相同組換え修復" --mode semantic
 ```
 
 The `--index` commands manage bibliography, text and enabled vectors together.
-Upgrading from 0.7.0 to 0.7.1 requires no index rebuild. For older indexes,
+When upgrading from 0.7.1 to 0.7.2, run `bibdesk-rag --index update` to
+refresh PDFs and ZIPs once. The existing index remains searchable until then.
+Unchanged unrelated attachments are reused. For older indexes,
 an explicit update or rebuild migrates schema 1 or 2 to schema 3. Keep a backup
 of the closed database if you need to return to an older app that cannot read
 schema 3. The nine read-only MCP tools include `semantic_search_papers`,
 `similar_papers` and `get_index_status`.
 
 Run `bibdesk-rag --web-open=''` to open or restart the local search interface.
-In 0.7.1, **Open in Skim** opens a PDF from a search result card. The server
+**Open in Skim** opens a PDF from a search result card. The server
 stops after one hour of inactivity across all tabs for the same configuration.
 
 Update an existing installation:
@@ -184,7 +186,8 @@ tool. Keep the shared tap and other packages if you still use them.
 The [BibDesk RAG Homebrew workflow](.github/workflows/bibdesk-rag.yml) runs on macOS
 when its Formula or workflow changes, and through **Actions → BibDesk RAG Homebrew
 → Run workflow**. It registers and verifies the checked-out tap commit, checks
-the Formula, installs from source, and runs CLI/MCP retrieval tests using generated
+the Formula, tests fresh installation and upgrade from 0.7.1 on separate
+runners, and runs CLI/MCP retrieval tests using generated
 PDF, CSV and document fixtures. Tests verify source preservation and detailed citations;
 they do not require a personal library. Logs are retained for 30 days.
 
