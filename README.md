@@ -30,7 +30,7 @@ and release notes.
 
 ## SpotScanner
 
-Install SpotScanner 8.0.2 with the fully qualified formula name:
+Install SpotScanner 8.1.0 with the fully qualified formula name:
 
 ```bash
 brew install KentoYana/tap/spotscanner
@@ -49,7 +49,7 @@ modify the user's system Python, pyenv installations, or global pip packages.
 
 ### SpotScanner dependency policy and verification
 
-SpotScanner 8.0.2 uses Python 3.15, matching the current Homebrew
+SpotScanner 8.1.0 uses Python 3.15, matching the current Homebrew
 OpenCV bindings. Its virtual environment shares Homebrew's NumPy and OpenCV.
 The upstream pip package retains its exact NumPy and `opencv-python-headless`
 pins for reproducibility; the Formula deliberately installs the package with
@@ -66,10 +66,16 @@ brew test KentoYana/tap/spotscanner
 ```
 
 The Python compatibility fix first shipped as SpotScanner `8.0.1_1`
-(8.0.1 revision 1). Release 8.0.2 retains that fix and the same analysis tests.
-`spotscanner --version` reports `8.0.2`, and
-`brew list --versions spotscanner` includes `8.0.2`. The newer upstream version
-upgrades existing `8.0.1_1` installations.
+(8.0.1 revision 1). The commands above upgrade 8.0.2 and earlier installations
+to 8.1.0. Check that `spotscanner --version` reports `8.1.0` and
+`brew list --versions spotscanner` includes `8.1.0`.
+
+Version 8.1.0 uses integer arithmetic when resizing binary masks. It preserves
+the earlier 8.0.2 macOS arm64 results on the
+[validation collection](https://github.com/KentoYana/SpotScanner/blob/v8.1.0/docs/resize-validation.md).
+Results can differ from 8.0.2 with a different OpenCV build, even when the
+diagnostic images match. Record the application and dependency versions
+when comparing measurements.
 
 The [SpotScanner Homebrew workflow](.github/workflows/spotscanner.yml) runs on
 macOS for Formula or workflow changes, every January 1 and July 1 at
@@ -77,8 +83,9 @@ macOS for Formula or workflow changes, every January 1 and July 1 at
 Homebrew metadata, registers and verifies the exact checked-out tap commit,
 checks that OpenCV and SpotScanner declare the same Python minor version,
 installs current dependencies and the Formula, imports the installed runtime,
-and runs `brew test` for both analysis modes. The test checks generated images,
-CSV structure, coordinates, and numerical results. Runtime versions, paths,
+and runs `brew test` for both analysis modes. The test exercises JPEG writing
+separately and analyzes a fixed synthetic JPEG. It checks diagnostic images,
+CSV structure, coordinates and all 120 expected values. Runtime versions, paths,
 and installation/test logs are retained as workflow artifacts for 30 days.
 
 Scheduled runs use the default branch. The workflow uses targeted dependency

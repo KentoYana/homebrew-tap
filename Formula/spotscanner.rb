@@ -1,8 +1,8 @@
 class Spotscanner < Formula
   desc "Quantitative analysis of fungal spot-test plates"
   homepage "https://github.com/KentoYana/spotscanner"
-  url "https://github.com/KentoYana/SpotScanner/releases/download/v8.0.2/spotscanner-8.0.2.tar.gz"
-  sha256 "a9610b021ad0402b09c036b50ff6ae218f0a1ebc84617c6c9588b8092ba6b5d9"
+  url "https://github.com/KentoYana/SpotScanner/releases/download/v8.1.0/spotscanner-8.1.0.tar.gz"
+  sha256 "eea611bc18f391872d347519377eee4ea8b7d44dbe4d0a15b5c47934bce6952d"
   license "MIT"
 
   depends_on "python-setuptools" => :build
@@ -18,6 +18,7 @@ class Spotscanner < Formula
     # pip distributions keep their exact pins; this Formula uses Homebrew libraries.
     system libexec/"bin/python", "-m", "pip", "install",
            "--no-deps", "--no-build-isolation", "."
+    pkgshare.install "tests/fixtures"
     bin.install_symlink libexec/"bin/spotscanner"
   end
 
@@ -26,6 +27,7 @@ class Spotscanner < Formula
 
     python = libexec/"bin/python"
     system python, "-c", <<~PYTHON
+      import hashlib
       from importlib.resources import files
       from pathlib import Path
       import sys
@@ -45,8 +47,15 @@ class Spotscanner < Formula
       canvas[50:210, 50:210] = marker
       canvas[600:760, 800:960] = marker
       cv2.circle(canvas, (350, 350), 60, (0, 0, 0), -1)
+
+      # Exercise JPEG writing separately. The analysis always sees the frozen bytes.
+      assert cv2.imwrite("writer.jpg", canvas)
+      decoded = cv2.imread("writer.jpg")
+      assert decoded is not None and decoded.shape == canvas.shape
+      jpeg = Path("#{pkgshare}/fixtures/plate.jpg").read_bytes()
+      assert hashlib.sha256(jpeg).hexdigest() == "c689e07dfa06d0e34c63d627da638724b2872ec62947c7c83520eb66e7557cf5"
       for mode in ("pipette", "replicator"):
-          assert cv2.imwrite(f"{mode}.jpg", canvas), "could not write test image"
+          Path(f"{mode}.jpg").write_bytes(jpeg)
     PYTHON
 
     %w[pipette replicator].each do |mode|
@@ -57,7 +66,11 @@ class Spotscanner < Formula
 
     system python, "-c", <<~PYTHON
       import csv
-      from decimal import Decimal
+      import hashlib
+      from decimal import Decimal, InvalidOperation
+      from pathlib import Path
+
+      from spotscanner.resize import resize_mask
 
       import cv2
 
@@ -76,10 +89,25 @@ class Spotscanner < Formula
               (5, 4): "98.89", (5, 5): "30.48", (5, 6): "54.8",
           }),
       }
+      mask_path = Path("#{pkgshare}/fixtures/mask.png")
+      assert hashlib.sha256(mask_path.read_bytes()).hexdigest() == "552c95f3a73e6753ee813f9c353834ed28a48a8851766c6b54918730631c6130"
+      mask = cv2.imread(str(mask_path), cv2.IMREAD_UNCHANGED)
+      grid_hashes = {
+          "pipette": "399ef6271face4aca835de388bd0c588dbe64facfca85ff9142c5cc2f99d4b60",
+          "replicator": "1d76015a5ddaea3dd465332ece9b01a4ce75495ac8495fb54c6f35177f38d586",
+      }
+      assert mask is not None and mask.shape == (574, 774)
+      differences = []
       for mode, (height, width, values) in expected.items():
           image = cv2.imread(f"{mode}_converted.png")
           assert image is not None, f"{mode}: diagnostic image could not be decoded"
           assert image.shape == (574, 774, 3), (mode, image.shape)
+          if not (image == (255 - mask)[:, :, None]).all():
+              differences.append((mode, "diagnostic mask differs"))
+          grid = resize_mask(mask, (100 * width, 100 * (height + 1)))
+          observed_hash = hashlib.sha256(grid.tobytes()).hexdigest()
+          if observed_hash != grid_hashes[mode]:
+              differences.append((mode, "resized mask", grid_hashes[mode], observed_hash))
           with open(f"{mode}_results.csv", newline="") as handle:
               reader = csv.DictReader(handle)
               assert reader.fieldnames == ["Time", "Image", "Threshold", "row", "column", "Colony"]
@@ -91,10 +119,19 @@ class Spotscanner < Formula
               assert row["Time"], (mode, row)
               assert row["Image"] == mode, (mode, row)
               assert row["Threshold"] == "7", (mode, row)
-              actual = Decimal(row["Colony"])
-              assert actual.is_finite() and 0 <= actual <= 100, (mode, row)
-              assert actual == Decimal(values.get(coordinate, "100")), (mode, row)
-          print(f"{mode}: {len(rows)} cells, exact numerical reference and PNG verified")
+              try:
+                  actual = Decimal(row["Colony"])
+              except (InvalidOperation, TypeError):
+                  differences.append((mode, coordinate, "invalid Colony", row["Colony"]))
+                  continue
+              reference = Decimal(values.get(coordinate, "100"))
+              y, x = 100 * coordinate[0], 100 * (coordinate[1] - 1)
+              count = cv2.countNonZero(grid[y:y+100, x:x+100])
+              if not actual.is_finite() or actual != reference or count != reference * 100:
+                  differences.append((mode, coordinate, reference, actual, count))
+          print(f"{mode}: {len(rows)} cells checked")
+      if differences:
+          raise AssertionError(differences)
     PYTHON
   end
 end
